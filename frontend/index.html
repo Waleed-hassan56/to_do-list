@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Todo List App</title>
+    <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>My Todo List</h1>
+        
+        <!-- Statistics -->
+        <div class="stats" id="stats">
+            <div class="stat-item">
+                <div class="stat-number" id="totalTasks">0</div>
+                <div>Total Tasks</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number" id="completedTasks">0</div>
+                <div>Completed</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number" id="pendingTasks">0</div>
+                <div>Pending</div>
+            </div>
+        </div>
+        
+        <!-- Add Todo Form -->
+        <form class="todo-form" id="todoForm">
+            <div class="form-group">
+                <label for="title">Task Title *</label>
+                <input type="text" id="title" required placeholder="What needs to be done?">
+            </div>
+            
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" placeholder="Add more details about your task..."></textarea>
+            </div>
+            
+            <div class="form-group">
+                <label for="dueDate">Due Date & Time</label>
+                <input type="datetime-local" id="dueDate">
+            </div>
+            
+            <button type="submit" class="btn btn-primary">➕ Add Task</button>
+        </form>
+
+        <!-- Messages -->
+        <div id="message" style="display: none;"></div>
+
+        <!-- Todos List -->
+        <div id="todosList">
+            <div class="loading">Loading your todos...</div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8001';
+        
+        const todoForm = document.getElementById('todoForm');
+        const todosList = document.getElementById('todosList');
+        const messageDiv = document.getElementById('message');
+
+        function showMessage(text, type = 'error') {
+            messageDiv.textContent = text;
+            messageDiv.className = type;
+            messageDiv.style.display = 'block';
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, 5000);
+        }
+
+        function updateStats(todos) {
+            const total = todos.length;
+            const completed = todos.filter(t => t.completed).length;
+            const pending = total - completed;
+            
+            document.getElementById('totalTasks').textContent = total;
+            document.getElementById('completedTasks').textContent = completed;
+            document.getElementById('pendingTasks').textContent = pending;
+        }
+
+        function renderTodos(todos) {
+            if (todos.length === 0) {
+                todosList.innerHTML = '<div class="loading">No tasks yet. Add one above! 📝</div>';
+                return;
+            }
+
+            todosList.innerHTML = todos.map(todo => `
+                <div class="todo-item ${todo.completed ? 'completed' : ''}">
+                    <div class="todo-header">
+                        <div class="todo-title ${todo.completed ? 'completed' : ''}">
+                            ${todo.title}
+                        </div>
+                    </div>
+                    ${todo.description ? `<div class="todo-description">${todo.description}</div>` : ''}
+                    <div class="todo-meta">
+                        <span>Created: ${new Date(todo.created_at).toLocaleString()}</span>
+                        ${todo.due_date ? `<span>Due: ${new Date(todo.due_date).toLocaleString()}</span>` : ''}
+                    </div>
+                    <div class="todo-actions">
+                        <button class="btn ${todo.completed ? 'btn-edit' : 'btn-primary'}" onclick="toggleTodo('${todo.id}', ${!todo.completed})">
+                            ${todo.completed ? '↩️ Undo' : '✅ Complete'}
+                        </button>
+                        <button class="btn btn-delete" onclick="deleteTodo('${todo.id}')">
+                            🗑️ Delete
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function loadTodos() {
+            try {
+                const response = await fetch(API_URL + '/todos');
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const todos = await response.json();
+                updateStats(todos);
+                renderTodos(todos);
+                
+            } catch (error) {
+                console.error('Error loading todos:', error);
+                showMessage('Error loading todos: ' + error.message);
+                todosList.innerHTML = `
+                    <div class="error">
+                        ⚠️ Could not load todos. Error: ${error.message}
+                        <br><small>Make sure backend is running on port 8001</small>
+                    </div>
+                `;
+            }
+        }
+
+        async function addTodo(event) {
+            event.preventDefault();
+            
+            const title = document.getElementById('title').value.trim();
+            const description = document.getElementById('description').value.trim();
+            const dueDate = document.getElementById('dueDate').value;
+
+            if (!title) {
+                showMessage('Please enter a task title');
+                return;
+            }
+
+            try {
+                const response = await fetch(API_URL + '/todos', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        title: title,
+                        description: description,
+                        due_date: dueDate || null
+                    })
+                });
+
+                if (response.ok) {
+                    todoForm.reset();
+                    showMessage('✅ Task added successfully!', 'success');
+                    loadTodos();
+                } else {
+                    const errorText = await response.text();
+                    console.error('Server error:', errorText);
+                    showMessage('Error adding todo: ' + errorText);
+                }
+            } catch (error) {
+                console.error('Network error:', error);
+                showMessage('❌ Network error: ' + error.message);
+            }
+        }
+
+        async function toggleTodo(id, completed) {
+            try {
+                const response = await fetch(API_URL + `/todos/${id}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ completed: completed })
+                });
+
+                if (response.ok) {
+                    showMessage('✅ Task updated!', 'success');
+                    loadTodos();
+                } else {
+                    showMessage('Error updating todo');
+                }
+            } catch (error) {
+                showMessage('Network error: ' + error.message);
+            }
+        }
+
+        async function deleteTodo(id) {
+            if (!confirm('Are you sure you want to delete this task?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch(API_URL + `/todos/${id}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    showMessage('✅ Task deleted!', 'success');
+                    loadTodos();
+                } else {
+                    showMessage('Error deleting todo');
+                }
+            } catch (error) {
+                showMessage('Network error: ' + error.message);
+            }
+        }
+
+        todoForm.addEventListener('submit', addTodo);
+        loadTodos();
+    </script>
+</body>
+</html>
